@@ -13,7 +13,7 @@ import { Button, Chip, ErrorNote, Section } from "./ui";
 import { VariantCard } from "./VariantCard";
 
 interface Status {
-  claude: boolean;
+  llm: boolean;
   elevenlabs: boolean;
   model: string;
 }
@@ -223,8 +223,8 @@ export function AdsEngine() {
         </div>
         {status && (
           <div className="flex gap-2 text-xs">
-            <Chip tone={status.claude ? "good" : "neutral"}>
-              {status.claude ? `Claude · ${status.model}` : "Claude · demo fixtures"}
+            <Chip tone={status.llm ? "good" : "neutral"}>
+              {status.model}
             </Chip>
             <Chip tone={status.elevenlabs ? "good" : "neutral"}>
               {status.elevenlabs ? "ElevenLabs · live" : "ElevenLabs · browser voice"}
@@ -253,9 +253,9 @@ export function AdsEngine() {
             <Button
               onClick={buildBrand}
               loading={busy === "brand"}
-              disabled={status?.claude ? !url && !notes : false}
+              disabled={status?.llm ? !url && !notes : false}
             >
-              {status?.claude ? "Build brand kit" : "Load demo brand"}
+              {status?.llm ? "Build brand kit" : "Load demo brand"}
             </Button>
           </div>
         </div>
@@ -341,7 +341,7 @@ export function AdsEngine() {
                 ))}
               </select>
             </label>
-            {voiceReason && <span className="text-xs text-zinc-500">Cast by Claude: {voiceReason}</span>}
+            {voiceReason && <span className="text-xs text-zinc-500">Cast by the model: {voiceReason}</span>}
             <Button variant="ghost" onClick={makeMusic} loading={busy === "music"}>
               {musicUrl ? "🎵 Regenerate music bed" : "🎵 Add music bed"}
             </Button>

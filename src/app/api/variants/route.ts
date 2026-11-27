@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { claudeEnabled } from "@/lib/config";
+import { llmEnabled } from "@/lib/config";
 import { demoVariants } from "@/lib/demo";
 import { MARKETS } from "@/lib/markets";
 import { generateVariants } from "@/lib/pipeline";
@@ -17,7 +17,7 @@ const Body = z.object({
 });
 
 export const POST = handler(Body, async ({ brand, markets, duration, count }) => {
-  if (!claudeEnabled()) {
+  if (!llmEnabled()) {
     return { variants: markets.flatMap((m) => demoVariants(m, duration, count)) };
   }
   // One copywriter call per market, in parallel.

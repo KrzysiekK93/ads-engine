@@ -124,14 +124,14 @@ export function demoJudge(variant: AdVariant): JudgeScore {
     brandFit: 3 + (h % 3),
     hookStrength: 2 + ((h >> 3) % 4),
     localization: FIXTURES[variant.market] ? 3 + ((h >> 5) % 3) : 1,
-    notes: "Demo mode: scores are placeholders. Add ANTHROPIC_API_KEY for a real LLM judge.",
+    notes: "Demo mode: scores are placeholders. Add ANTHROPIC_API_KEY or GEMINI_API_KEY for a real LLM judge.",
   };
 }
 
 export function demoBrief(): WeeklyBrief {
   return {
     headline:
-      "Demo mode: this brief is a fixture. With ANTHROPIC_API_KEY set, Claude writes it from the simulated results above.",
+      "Demo mode: this brief is a fixture. With an LLM key set, the model writes it from the simulated results above.",
     winners: [
       "🇺🇸 The savings angle ('habit math') usually wins in the US: concrete dollar framing against an existing habit.",
       "🇵🇱 Specific złoty numbers beat sensory copy; hype-free hooks hold attention.",

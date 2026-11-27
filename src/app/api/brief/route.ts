@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { claudeEnabled } from "@/lib/config";
+import { llmEnabled } from "@/lib/config";
 import { demoBrief } from "@/lib/demo";
 import { writeBrief } from "@/lib/pipeline";
 import { handler } from "@/lib/route";
@@ -24,6 +24,6 @@ const Body = z.object({
 });
 
 export const POST = handler(Body, async (input) => {
-  if (!claudeEnabled()) return { brief: demoBrief() };
+  if (!llmEnabled()) return { brief: demoBrief() };
   return { brief: await writeBrief(input) };
 });

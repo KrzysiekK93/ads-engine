@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { claudeEnabled, elevenLabsEnabled } from "@/lib/config";
+import { llmEnabled, elevenLabsEnabled } from "@/lib/config";
 import { listVoices } from "@/lib/elevenlabs";
 import { pickVoice } from "@/lib/pipeline";
 import { handler } from "@/lib/route";
@@ -15,7 +15,7 @@ export const POST = handler(z.object({ brand: BrandKitSchema }), async ({ brand 
   if (voices.length === 0) return { voices, pick: null };
 
   let pick = { voiceId: voices[0].voiceId, reason: "First available voice" };
-  if (claudeEnabled()) {
+  if (llmEnabled()) {
     const chosen = await pickVoice(brand, voices);
     if (voices.some((v) => v.voiceId === chosen.voiceId)) pick = chosen;
   }

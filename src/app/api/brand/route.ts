@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { claudeEnabled } from "@/lib/config";
+import { llmEnabled } from "@/lib/config";
 import { DEMO_BRAND } from "@/lib/demo";
 import { extractBrandKit, fetchPageText } from "@/lib/pipeline";
 import { handler } from "@/lib/route";
@@ -11,7 +11,7 @@ const Body = z
   .refine((b) => b.url || b.text, "Provide a URL or brand text");
 
 export const POST = handler(Body, async ({ url, text }) => {
-  if (!claudeEnabled()) return { brand: DEMO_BRAND, demo: true };
+  if (!llmEnabled()) return { brand: DEMO_BRAND, demo: true };
 
   const parts: string[] = [];
   if (url) parts.push(`Page: ${url}\n${await fetchPageText(url)}`);

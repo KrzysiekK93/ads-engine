@@ -1,8 +1,9 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { ApiError as GeminiApiError } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { ModelRefusalError } from "./claude";
+import { ModelRefusalError } from "./llm";
 
 /** Wrap a route handler: validate the body, map known errors to clean JSON. */
 export function handler<S extends z.ZodType>(
@@ -27,6 +28,11 @@ export function errorResponse(err: unknown) {
   if (err instanceof Anthropic.AuthenticationError) return json(401, "Anthropic API key is invalid");
   if (err instanceof Anthropic.RateLimitError) return json(429, "Anthropic rate limit hit, try again shortly");
   if (err instanceof Anthropic.APIError) return json(502, `Anthropic API error ${err.status}: ${err.message}`);
+  if (err instanceof GeminiApiError) {
+    if (err.status === 429) return json(429, "Gemini quota hit (the free tier has low daily limits), try again later");
+    if (err.status === 400 || err.status === 403) return json(401, `Gemini rejected the request: ${err.message}`);
+    return json(502, `Gemini API error ${err.status}: ${err.message}`);
+  }
   return json(500, err instanceof Error ? err.message : "Unknown error");
 }
 

@@ -24,7 +24,10 @@ pnpm dev
 | ---------------------- | --------------------------------------------------------------------------------------------------------- |
 | none                   | Full click-through on fixtures (fictional brand "Brewly"), voice-over through the browser's speech engine |
 | `ANTHROPIC_API_KEY`    | Real brand extraction, copywriting, judging, voice casting and briefs (`claude-opus-5-5`)                 |
+| `GEMINI_API_KEY`       | The same on Gemini (free tier from [AI Studio](https://aistudio.google.com/apikey), low daily limits)     |
 | `+ ELEVENLABS_API_KEY` | Real voice-overs and music beds                                                                           |
+
+With both LLM keys set, `LLM_PROVIDER=anthropic|gemini` picks one. A full run is about 9 LLM requests.
 
 ```bash
 pnpm test         # bandit + eval checks
@@ -36,7 +39,8 @@ pnpm typecheck
 ```
 src/lib/
   pipeline.ts   brand extraction, copywriting, judge, voice casting, brief (prompts live here)
-  claude.ts     one helper: structured output via Zod, server-side refusal fallbacks
+  llm/          generateObject(): prompt in, Zod-typed object out, for Claude or Gemini
+                (Claude path: structured outputs + server-side refusal fallbacks)
   checks.ts     deterministic evals (pure, tested)
   bandit.ts     Thompson sampling + market simulator (pure, seeded, tested)
   elevenlabs.ts TTS, voice library, music
@@ -47,7 +51,8 @@ src/components  single-page UI
 
 Design choices:
 
-- **Workflow, not an agent.** Each step has a known input and output, so the code orchestrates and every Claude call returns a typed object (structured outputs + Zod). That makes it debuggable, cacheable and evaluable. Agentic tool use earns its place later, in open-ended jobs like competitor research.
+- **Workflow, not an agent.** Each step has a known input and output, so the code orchestrates and every LLM call returns a typed object (structured outputs + Zod). That makes it debuggable, cacheable and evaluable. Agentic tool use earns its place later, in open-ended jobs like competitor research.
+- **Provider-agnostic by design.** All model calls go through one `generateObject` function, so switching models is config, not a refactor, and the same eval suite can compare them.
 - **Rules first, then the judge.** Length and banned phrases are cheap to check exactly, and LLM judges are bad at them. The judge handles what rules can't: tone and whether the copy sounds native.
 - **Per-language speaking rates.** German and Polish fit fewer words in 15 seconds than English. A shared word limit is the most common reason localized audio ads overrun the slot.
 - **Evals are a prior, not the truth.** The simulator keeps a gap between the eval score and the real CTR on purpose, so the brief can point out when offline evals disagreed with the market. That feedback is what should improve the evals over time.

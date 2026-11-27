@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { MODEL } from "@/lib/claude";
-import { claudeEnabled, elevenLabsEnabled } from "@/lib/config";
+import { elevenLabsEnabled, llmEnabled } from "@/lib/config";
+import { modelLabel } from "@/lib/llm";
 
 export async function GET() {
-  return NextResponse.json({ claude: claudeEnabled(), elevenlabs: elevenLabsEnabled(), model: MODEL });
+  return NextResponse.json({ llm: llmEnabled(), model: modelLabel(), elevenlabs: elevenLabsEnabled() });
 }

@@ -1,10 +1,10 @@
 import "server-only";
-import { generateObject } from "./claude";
+import { generateObject } from "./llm";
 import { MARKETS, WORDS_PER_SECOND } from "./markets";
 import {
   BrandKitSchema,
   BriefSchema,
-  JudgeSchema,
+  JudgeBatchSchema,
   VariantSetSchema,
   VoicePickSchema,
   type BrandKit,
@@ -89,21 +89,40 @@ export async function generateVariants(opts: {
   }));
 }
 
-export async function judgeVariant(brand: BrandKit, variant: AdVariant): Promise<JudgeScore> {
-  const m = MARKETS[variant.market];
-  return generateObject({
-    schema: JudgeSchema,
+/**
+ * Judge every variant of one market in a single call: one request per market
+ * instead of one per script (matters on rate-limited free tiers), and the
+ * judge scores more consistently when it sees the alternatives side by side.
+ */
+export async function judgeMarket(
+  brand: BrandKit,
+  market: MarketCode,
+  variants: AdVariant[],
+): Promise<Map<string, JudgeScore>> {
+  const m = MARKETS[market];
+  const result = await generateObject({
+    schema: JudgeBatchSchema,
     effort: "low",
-    maxTokens: 4000,
+    maxTokens: 8000,
     system:
       `You are a strict creative director reviewing ad scripts for ${m.label}. ` +
       "You score honestly: 3 is competent, 5 is rare. You are fluent in " +
-      `${m.language} and notice translated-sounding copy immediately.`,
+      `${m.language} and notice translated-sounding copy immediately. Score each script on its own merits.`,
     prompt:
       `<brand_kit>\n${JSON.stringify(brand, null, 2)}\n</brand_kit>\n\n` +
-      `<script market="${variant.market}" duration="${variant.duration}s" angle="${variant.angle}">\n${variant.script}\n</script>\n\n` +
-      "Score this script.",
+      variants
+        .map(
+          (v) =>
+            `<script id="${v.id}" duration="${v.duration}s" angle="${v.angle}">\n${v.script}\n</script>`,
+        )
+        .join("\n\n") +
+      "\n\nScore every script. Return one entry per script, with its id copied exactly.",
   });
+
+  const known = new Set(variants.map((v) => v.id));
+  return new Map(
+    result.scores.filter((s) => known.has(s.id)).map(({ id, ...score }) => [id, score]),
+  );
 }
 
 export async function pickVoice(
