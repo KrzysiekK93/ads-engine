@@ -1,0 +1,66 @@
+# Mini Ads Engine
+
+Ads engine that **plans, generates, localizes, launches and learns** from audio ads, built on Claude and ElevenLabs.
+
+Give it a landing page or a brand book, and in a few minutes you get:
+
+1. **Brand kit.** Claude reads the source and pulls out audience, value props, tone, _do say / don't say_, a voice brief and a music brief.
+2. **Native copy per market.** Voice-over scripts for 🇺🇸 🇵🇱 🇩🇪 🇪🇸 🇫🇷 in 15s or 30s, each with a different creative angle. Every market gets its own copywriter prompt with local notes and its own speaking rate. Nothing is translated from English.
+3. **Evals before spend.** Every script goes through cheap deterministic checks (fits the slot, hook ≤ 3s, CTA present, brand named, no banned phrases) and an LLM judge (brand fit, hook strength, localization). They combine into one score.
+4. **Voice and sound.** Claude casts a voice from your ElevenLabs library against the voice brief. Scripts are voiced with `eleven_multilingual_v2`, and an optional ElevenLabs Music bed is mixed under them in the browser.
+5. **Launch & learn (simulated).** A 7-day Thompson-sampling run per market shifts impressions to what performs. The eval score is used as a _prior_ on the hidden CTR, deliberately with noise: evals predict quality, not performance.
+6. **Weekly brief.** Claude turns the results into a two-minute read: winners per market, cross-market learnings, and next week's experiments with hypotheses.
+
+## Run it
+
+```bash
+nvm use            # Node 22
+pnpm install       # .npmrc sets resolution-mode=highest
+cp .env.example .env.local   # add keys, or leave empty for demo mode
+pnpm dev
+```
+
+| Keys set               | What you get                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| none                   | Full click-through on fixtures (fictional brand "Brewly"), voice-over through the browser's speech engine |
+| `ANTHROPIC_API_KEY`    | Real brand extraction, copywriting, judging, voice casting and briefs (`claude-opus-5-5`)                 |
+| `+ ELEVENLABS_API_KEY` | Real voice-overs and music beds                                                                           |
+
+```bash
+pnpm test         # bandit + eval checks
+pnpm typecheck
+```
+
+## How it's built
+
+```
+src/lib/
+  pipeline.ts   brand extraction, copywriting, judge, voice casting, brief (prompts live here)
+  claude.ts     one helper: structured output via Zod, server-side refusal fallbacks
+  checks.ts     deterministic evals (pure, tested)
+  bandit.ts     Thompson sampling + market simulator (pure, seeded, tested)
+  elevenlabs.ts TTS, voice library, music
+  demo.ts       fixtures for keyless mode
+src/app/api/*   thin route handlers, one per pipeline step
+src/components  single-page UI
+```
+
+Design choices:
+
+- **Workflow, not an agent.** Each step has a known input and output, so the code orchestrates and every Claude call returns a typed object (structured outputs + Zod). That makes it debuggable, cacheable and evaluable. Agentic tool use earns its place later, in open-ended jobs like competitor research.
+- **Rules first, then the judge.** Length and banned phrases are cheap to check exactly, and LLM judges are bad at them. The judge handles what rules can't: tone and whether the copy sounds native.
+- **Per-language speaking rates.** German and Polish fit fewer words in 15 seconds than English. A shared word limit is the most common reason localized audio ads overrun the slot.
+- **Evals are a prior, not the truth.** The simulator keeps a gap between the eval score and the real CTR on purpose, so the brief can point out when offline evals disagreed with the market. That feedback is what should improve the evals over time.
+
+## What I'd build next, and why
+
+In order of impact:
+
+1. **A real feedback loop from one platform.** Pull actual delivery and conversion data (Meta or Spotify Ads first, since audio is the wedge) instead of the simulator. Everything downstream already takes `{impressions, clicks}` per variant.
+2. **Eval calibration.** Log eval scores next to live results and fit the judge rubric to what actually performs per market. Today the judge says what a creative director _thinks_ works.
+3. **Brand memory.** Store the brand kit and each week's learnings, and feed them into the next week's copywriter prompt. That's the "learns as it goes" part. It would also let a marketer edit the kit and lock rules.
+4. **Competitive intelligence in the brief.** A research agent watching competitors' ad libraries and summarizing new angles as inputs to next week's experiments.
+5. **Video.** The same scripts as captioned vertical video: voice-over + music + stock or generated visuals.
+6. **Pronunciation dictionaries** for brand and product names across languages. Mispronounced brand names are the first thing a customer notices.
+
+---
