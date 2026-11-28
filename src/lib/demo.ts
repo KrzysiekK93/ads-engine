@@ -1,5 +1,5 @@
-import type { BrandKit, JudgeScore, WeeklyBrief } from "./schemas";
-import type { AdVariant, Duration, MarketCode } from "./types";
+import type { BrandKit, CompetitorReport, JudgeScore, WeeklyBrief } from "./schemas";
+import type { AdVariant, AgentStep, Duration, MarketCode } from "./types";
 
 /**
  * Fixtures for demo mode (no API keys). A fictional brand, so nothing here
@@ -146,5 +146,64 @@ export function demoBrief(): WeeklyBrief {
       "Run the ritual script with a music bed vs. dry voice. Hypothesis: sensory copy needs sound design to land.",
       "Add a 30s cut of each winner for podcast inventory. Hypothesis: longer format lifts conversion, not CTR.",
     ],
+  };
+}
+
+/** Fictional competitors, so the agent's trace and report can be shown without keys. */
+export function demoCompetitors(): { report: CompetitorReport; steps: AgentStep[] } {
+  return {
+    steps: [
+      {
+        action: "fetch_page",
+        url: "https://beanbox.example/",
+        reasoning: "Start with the homepage to see how the first competitor positions itself.",
+        observation: '"BeanBox – Coffee delivered", 8,412 chars. Links: /pricing /how-it-works /gifts',
+        ok: true,
+      },
+      {
+        action: "fetch_page",
+        url: "https://beanbox.example/pricing",
+        reasoning: "The homepage hints at a discount; pricing should have the concrete offer.",
+        observation: '"Plans – BeanBox", 3,120 chars. Opening: First bag free, then from $14.99…',
+        ok: true,
+      },
+      {
+        action: "fetch_page",
+        url: "https://grindhouse.example/",
+        reasoning: "One page on the second competitor is enough to get their positioning.",
+        observation: '"Grindhouse Roasters", 6,904 chars. Links: /our-farms /shop /subscribe',
+        ok: true,
+      },
+      {
+        action: "finish",
+        reasoning: "I have positioning, angles and offers for both competitors.",
+        observation: "Done researching.",
+        ok: true,
+      },
+    ],
+    report: {
+      competitors: [
+        {
+          name: "BeanBox",
+          url: "https://beanbox.example/",
+          positioning: "Convenience-first coffee delivery for busy professionals.",
+          angles: ["Free first bag", "Variety: a new origin every month", "Gifting"],
+          claims: ["First bag free", "Plans from $14.99", "Over 400 roasters"],
+        },
+        {
+          name: "Grindhouse",
+          url: "https://grindhouse.example/",
+          positioning: "Craft, farm-direct roaster for coffee enthusiasts.",
+          angles: ["Farm stories and traceability", "Roaster expertise"],
+          claims: ["Direct trade with 12 farms", "Roasted in small batches"],
+        },
+      ],
+      whitespace: [
+        "Freshness with a number (roasted to order, at your door in 48 hours): neither competitor gives a time.",
+        "Cost per cup against a café habit: BeanBox competes on price but never frames it per cup.",
+        "Control and no lock-in: both bury cancellation; Brewly can lead with 'skip anytime'.",
+      ],
+      sources: ["https://beanbox.example/", "https://beanbox.example/pricing", "https://grindhouse.example/"],
+    },
   };
 }

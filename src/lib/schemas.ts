@@ -53,3 +53,27 @@ export const BriefSchema = z.object({
   nextExperiments: z.array(z.string()).describe("3 concrete experiments for next week, each with a hypothesis"),
 });
 export type WeeklyBrief = z.infer<typeof BriefSchema>;
+
+/** One decision of the research agent: read another page, or stop. */
+export const AgentStepSchema = z.object({
+  reasoning: z.string().describe("One sentence: what you know so far and what is still missing"),
+  action: z.enum(["fetch_page", "finish"]),
+  url: z.string().describe("For fetch_page: a URL from the allowed list or from links you have seen. Empty for finish."),
+});
+
+export const CompetitorReportSchema = z.object({
+  competitors: z.array(
+    z.object({
+      name: z.string(),
+      url: z.string(),
+      positioning: z.string().describe("One sentence: how they pitch themselves"),
+      angles: z.array(z.string()).describe("Creative angles and hooks they lean on"),
+      claims: z.array(z.string()).describe("Concrete claims, offers or prices, quoted or close to it"),
+    }),
+  ),
+  whitespace: z
+    .array(z.string())
+    .describe("Angles nobody here is using that fit our brand kit, each with one line of why"),
+  sources: z.array(z.string()).describe("URLs of the pages the findings are based on"),
+});
+export type CompetitorReport = z.infer<typeof CompetitorReportSchema>;

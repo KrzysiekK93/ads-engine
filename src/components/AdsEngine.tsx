@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { simulate, type SimulationResult } from "@/lib/bandit";
-import { postForBlob, postJson } from "@/lib/client-api";
+import { calibrateSpeakingRate, withMeasuredAudio } from "@/lib/checks";
+import { getAccessCode, getJson, postForBlob, postJson, setAccessCode } from "@/lib/client-api";
 import { DEFAULT_MARKETS, MARKETS } from "@/lib/markets";
-import type { BrandKit, WeeklyBrief } from "@/lib/schemas";
-import type { AdVariant, Duration, Evaluation, MarketCode } from "@/lib/types";
+import { fromObserved, parseResultsCsv, resultsTemplate, trackingUrl } from "@/lib/results";
+import type { BrandKit, CompetitorReport, WeeklyBrief } from "@/lib/schemas";
+import type { AdVariant, AgentStep, Duration, Evaluation, MarketCode } from "@/lib/types";
 import { BrandKitCard } from "./BrandKitCard";
 import { BriefView } from "./BriefView";
+import { CompetitorView } from "./CompetitorView";
 import { SimulationView } from "./SimulationView";
 import { Button, Chip, ErrorNote, Section } from "./ui";
 import { VariantCard } from "./VariantCard";
@@ -16,6 +19,8 @@ interface Status {
   llm: boolean;
   elevenlabs: boolean;
   model: string;
+  /** Keys exist on the server but need the access code. */
+  locked: boolean;
 }
 
 interface Voice {
@@ -24,7 +29,16 @@ interface Voice {
   description: string;
 }
 
-type Busy = "brand" | "variants" | "voice" | "music" | "brief" | null;
+type Busy = "brand" | "variants" | "voice" | "music" | "competitors" | "brief" | null;
+
+function download(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function AdsEngine() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -56,14 +70,30 @@ export function AdsEngine() {
   // 4. Learn
   const [sim, setSim] = useState<SimulationResult | null>(null);
   const [seed, setSeed] = useState(42);
+  const [importNote, setImportNote] = useState<string | null>(null);
   const [brief, setBrief] = useState<WeeklyBrief | null>(null);
 
-  useEffect(() => {
-    fetch("/api/status")
-      .then((r) => r.json())
+  // 5. Competitors
+  const [competitorUrls, setCompetitorUrls] = useState("");
+  const [research, setResearch] = useState<{ report: CompetitorReport; steps: AgentStep[] } | null>(null);
+
+  const [codeInput, setCodeInput] = useState("");
+
+  const refreshStatus = useCallback(() => {
+    getJson<Status>("/api/status")
       .then(setStatus)
       .catch(() => setStatus(null));
   }, []);
+
+  useEffect(() => {
+    setCodeInput(getAccessCode());
+    refreshStatus();
+  }, [refreshStatus]);
+
+  function unlock() {
+    setAccessCode(codeInput.trim());
+    refreshStatus();
+  }
 
   async function run<T>(what: Busy, fn: () => Promise<T>) {
     setBusy(what);
@@ -174,6 +204,14 @@ export function AdsEngine() {
 
     const voice = new Audio(src);
     voiceEl.current = voice;
+    // Measure the real voice-over: it replaces the word-count estimate in the evals.
+    voice.onloadedmetadata = () => {
+      const seconds = voice.duration;
+      if (!Number.isFinite(seconds) || seconds <= 0) return;
+      setVariants((prev) =>
+        prev.map((x) => (x.id === v.id ? { ...withMeasuredAudio(x, seconds), measuredSeconds: seconds } : x)),
+      );
+    };
     voice.onended = () => {
       musicEl.current?.pause();
       setPlayingId(null);
@@ -191,8 +229,54 @@ export function AdsEngine() {
   function runSimulation(nextSeed = seed) {
     const arms = variants.map((v) => ({ id: v.id, market: v.market, score: v.evaluation?.score ?? 0.5 }));
     setSim(simulate(arms, { days: 7, seed: nextSeed }));
+    setImportNote(null);
     setBrief(null);
   }
+
+  const landingUrl = url || "https://example.com/";
+
+  async function importResults(file: File) {
+    const { rows, errors } = parseResultsCsv(await file.text());
+    if (rows.length === 0) {
+      setError(errors[0] ?? "No usable rows in that file.");
+      return;
+    }
+    const { result, unmatched } = fromObserved(variants, rows);
+    if (result.arms.length === 0) {
+      setError("None of the variant ids in that file match this campaign. Use the template's variant_id column.");
+      return;
+    }
+    setSim(result);
+    setBrief(null);
+    setImportNote(
+      [
+        `Imported ${result.arms.length} variants from ${file.name}.`,
+        unmatched.length ? `${unmatched.length} unknown id(s) skipped.` : "",
+        errors.length ? `${errors.length} row(s) rejected: ${errors[0]}` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+  }
+
+  const runResearch = () =>
+    run("competitors", async () => {
+      if (!brand) return;
+      const urls = competitorUrls
+        .split(/[\s,]+/)
+        .map((u) => u.trim())
+        .filter(Boolean)
+        .map((u) => (/^https?:\/\//.test(u) ? u : `https://${u}`))
+        .slice(0, 3);
+      if (urls.length === 0 && status?.llm) throw new Error("Add one to three competitor URLs.");
+      setResearch(
+        await postJson<{ report: CompetitorReport; steps: AgentStep[] }>("/api/competitors", {
+          brand,
+          urls: urls.length ? urls : ["https://beanbox.example/"],
+        }),
+      );
+      setBrief(null);
+    });
 
   const writeBrief = () =>
     run("brief", async () => {
@@ -214,11 +298,16 @@ export function AdsEngine() {
         brand,
         results,
         liftVsEvenSplit: sim.liftVsEvenSplit,
+        dataSource: sim.source,
+        competitors: research?.report,
       });
       setBrief(res.brief);
     });
 
   const evaluated = variants.length > 0 && variants.every((v) => v.evaluation);
+  const calibration = calibrateSpeakingRate(
+    variants.flatMap((v) => (v.measuredSeconds ? [{ ...v, measuredSeconds: v.measuredSeconds }] : [])),
+  );
 
   return (
     <div className="mx-auto grid max-w-5xl gap-6 px-4 py-10">
@@ -238,6 +327,25 @@ export function AdsEngine() {
           </div>
         )}
       </header>
+
+      {status?.locked && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <span className="text-zinc-600 dark:text-zinc-400">
+            Public demo: running on fixtures. Have an access code? Unlock live models and voices:
+          </span>
+          <input
+            type="password"
+            className="rounded-md border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            placeholder="Access code"
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && unlock()}
+          />
+          <Button variant="ghost" onClick={unlock}>
+            Unlock
+          </Button>
+        </div>
+      )}
 
       <ErrorNote message={error} />
 
@@ -353,6 +461,18 @@ export function AdsEngine() {
             </Button>
           </div>
         )}
+        {calibration.length > 0 && (
+          <div className="mb-5 rounded-lg bg-zinc-50 p-3 text-xs dark:bg-zinc-950">
+            <div className="mb-1 font-medium">⏱ Speaking-rate calibration (measured audio vs. word-count estimate)</div>
+            {calibration.map((c) => (
+              <div key={c.market}>
+                {MARKETS[c.market].flag} {c.ratio >= 1 ? "+" : ""}
+                {Math.round((c.ratio - 1) * 100)}% over {c.samples} clip{c.samples > 1 ? "s" : ""}: assumed{" "}
+                {c.assumedWps} words/s, this voice reads ~{c.suggestedWps}.
+              </div>
+            ))}
+          </div>
+        )}
         {markets
           .filter((m) => variants.some((v) => v.market === m))
           .map((m) => (
@@ -370,6 +490,7 @@ export function AdsEngine() {
                       playing={playingId === v.id}
                       loadingAudio={loadingAudioId === v.id}
                       onPlay={() => play(v)}
+                      trackingUrl={trackingUrl(landingUrl, brand?.brandName ?? "brand", v)}
                     />
                   ))}
               </div>
@@ -380,10 +501,10 @@ export function AdsEngine() {
       <Section
         step={4}
         title="Launch & learn"
-        subtitle="Simulated week: Thompson sampling shifts budget to what performs. Evals are the prior, not the truth."
+        subtitle="Simulate a week (Thompson sampling, evals as a noisy prior), or import real results from your ad platform."
         disabled={!evaluated}
       >
-        <div className="mb-5 flex gap-2">
+        <div className="mb-5 flex flex-wrap gap-2">
           <Button onClick={() => runSimulation()}>{sim ? "Re-run" : "Simulate 7 days"}</Button>
           {sim && (
             <Button
@@ -397,11 +518,62 @@ export function AdsEngine() {
               New random market (seed {seed + 1})
             </Button>
           )}
+          <Button
+            variant="ghost"
+            onClick={() =>
+              download("ads-engine-results.csv", resultsTemplate(variants, landingUrl, brand?.brandName ?? "brand"))
+            }
+          >
+            ⬇ Results template (CSV)
+          </Button>
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+            ⬆ Import real results
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void importResults(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
         </div>
+        <p className="-mt-3 mb-5 text-xs text-zinc-500">
+          Each variant has a UTM-tagged tracking link (utm_content = variant id). Export impressions and clicks per
+          variant from Meta, Spotify Ads or your analytics, and the same bandit and brief run on real data.
+        </p>
+        {importNote && (
+          <p className="mb-4 text-sm">
+            <Chip tone="good">Real data</Chip> {importNote}
+          </p>
+        )}
         {sim && <SimulationView sim={sim} variants={variants} />}
       </Section>
 
       <Section step={5} title="Weekly brief" subtitle="What won, why, and what to test next." disabled={!sim}>
+        <div className="mb-5 grid gap-3 rounded-xl border border-dashed border-zinc-300 p-4 dark:border-zinc-700">
+          <div className="text-sm">
+            <b>Optional: competitor research agent.</b>{" "}
+            <span className="text-zinc-500">
+              It decides which competitor pages to read (homepage, pricing…), then reports their angles and the
+              whitespace for you. The brief grounds an experiment in it.
+            </span>
+          </div>
+          <input
+            className="rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+            placeholder={status?.llm ? "competitor-one.com, competitor-two.com (up to 3)" : "Demo: fictional competitors"}
+            value={competitorUrls}
+            onChange={(e) => setCompetitorUrls(e.target.value)}
+          />
+          <div>
+            <Button variant="ghost" onClick={runResearch} loading={busy === "competitors"}>
+              🕵️ Research competitors
+            </Button>
+          </div>
+          {research && <CompetitorView report={research.report} steps={research.steps} />}
+        </div>
         <Button onClick={writeBrief} loading={busy === "brief"}>
           Write brief
         </Button>

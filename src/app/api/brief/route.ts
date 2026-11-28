@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { llmEnabled } from "@/lib/config";
 import { demoBrief } from "@/lib/demo";
 import { writeBrief } from "@/lib/pipeline";
 import { handler } from "@/lib/route";
-import { BrandKitSchema } from "@/lib/schemas";
+import { BrandKitSchema, CompetitorReportSchema } from "@/lib/schemas";
 
 export const maxDuration = 180;
 
@@ -21,9 +20,11 @@ const Body = z.object({
     }),
   ),
   liftVsEvenSplit: z.record(z.string(), z.number()),
+  dataSource: z.enum(["simulated", "imported"]).default("simulated"),
+  competitors: CompetitorReportSchema.optional(),
 });
 
-export const POST = handler(Body, async (input) => {
-  if (!llmEnabled()) return { brief: demoBrief() };
+export const POST = handler(Body, async (input, access) => {
+  if (!access.llm) return { brief: demoBrief() };
   return { brief: await writeBrief(input) };
 });

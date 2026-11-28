@@ -8,34 +8,13 @@ import {
   VariantSetSchema,
   VoicePickSchema,
   type BrandKit,
+  type CompetitorReport,
   type JudgeScore,
   type WeeklyBrief,
 } from "./schemas";
 import type { AdVariant, Duration, MarketCode } from "./types";
 
 const MAX_SOURCE_CHARS = 60_000;
-
-/** Fetch a page and reduce it to readable text for brand extraction. */
-export async function fetchPageText(url: string): Promise<string> {
-  const parsed = new URL(url);
-  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http(s) URLs are supported");
-
-  const res = await fetch(parsed, {
-    headers: { "user-agent": "ads-engine-demo/0.1" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`Could not fetch ${url} (${res.status})`);
-  const html = await res.text();
-
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 export async function extractBrandKit(source: string): Promise<BrandKit> {
   const truncated = source.length > MAX_SOURCE_CHARS;
@@ -98,10 +77,12 @@ export async function judgeMarket(
   brand: BrandKit,
   market: MarketCode,
   variants: AdVariant[],
+  provider?: "anthropic" | "gemini",
 ): Promise<Map<string, JudgeScore>> {
   const m = MARKETS[market];
   const result = await generateObject({
     schema: JudgeBatchSchema,
+    provider,
     effort: "low",
     maxTokens: 8000,
     system:
@@ -153,6 +134,9 @@ export interface BriefInput {
     probBest: number;
   }[];
   liftVsEvenSplit: Record<string, number>;
+  /** "imported" when the numbers came from a real ad platform export. */
+  dataSource: "simulated" | "imported";
+  competitors?: CompetitorReport;
 }
 
 export async function writeBrief(input: BriefInput): Promise<WeeklyBrief> {
@@ -162,11 +146,14 @@ export async function writeBrief(input: BriefInput): Promise<WeeklyBrief> {
     system:
       "You are the analyst behind an AI ads engine. You write the weekly brief a busy growth lead reads in two minutes. " +
       "Be specific, cite numbers, separate signal from noise (low-volume differences are not wins), and say when the " +
-      "offline eval score disagreed with live performance.",
+      "offline eval score disagreed with live performance. When a competitor report is given, ground at least one " +
+      "experiment in its whitespace and name the competitor it differentiates from.",
     prompt:
       `<brand>${input.brand.brandName}: ${input.brand.product}</brand>\n\n` +
       `<results>\n${JSON.stringify(input.results, null, 2)}\n</results>\n\n` +
       `<budget_allocation_lift_vs_even_split>\n${JSON.stringify(input.liftVsEvenSplit)}\n</budget_allocation_lift_vs_even_split>\n\n` +
+      `<data_source>${input.dataSource === "imported" ? "Real delivery data imported from the ad platform." : "A simulated week (the eval score was used as a noisy prior on CTR)."}</data_source>\n\n` +
+      (input.competitors ? `<competitor_report>\n${JSON.stringify(input.competitors, null, 2)}\n</competitor_report>\n\n` : "") +
       "Write this week's brief.",
   });
 }
