@@ -8,6 +8,9 @@ import { RateLimitedError, resolveAccess, rateLimit, type Access } from "./guard
 import { ModelRefusalError } from "./llm";
 import { UnsafeUrlError } from "./web";
 
+/** A request that is well-formed JSON but can't be served; mapped to a 400 with its message. */
+export class BadRequestError extends Error {}
+
 /**
  * Wrap a route handler: resolve what this request may use (live models only
  * with the access code, when one is set), rate-limit live requests, validate
@@ -35,7 +38,7 @@ export function errorResponse(err: unknown) {
   if (err instanceof z.ZodError) return json(400, "Invalid request", err.issues);
   if (err instanceof ModelRefusalError) return json(422, err.message);
   if (err instanceof RateLimitedError) return json(429, err.message);
-  if (err instanceof UnsafeUrlError) return json(400, err.message);
+  if (err instanceof UnsafeUrlError || err instanceof BadRequestError) return json(400, err.message);
   if (err instanceof Anthropic.AuthenticationError) return json(401, "Anthropic API key is invalid");
   if (err instanceof Anthropic.RateLimitError) return json(429, "Anthropic rate limit hit, try again shortly");
   if (err instanceof Anthropic.APIError) return json(502, `Anthropic API error ${err.status}: ${err.message}`);
