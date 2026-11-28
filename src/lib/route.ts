@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { ElevenLabsError } from "@elevenlabs/elevenlabs-js";
 import { ApiError as GeminiApiError } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -32,6 +33,15 @@ export function errorResponse(err: unknown) {
     if (err.status === 429) return json(429, "Gemini quota hit (the free tier has low daily limits), try again later");
     if (err.status === 400 || err.status === 403) return json(401, `Gemini rejected the request: ${err.message}`);
     return json(502, `Gemini API error ${err.status}: ${err.message}`);
+  }
+  if (err instanceof ElevenLabsError) {
+    const detail = (err.body as { detail?: { message?: string; status?: string } } | undefined)?.detail;
+    if (detail?.status === "missing_permissions") {
+      return json(401, `ElevenLabs key is missing a permission: ${detail.message} Enable it in ElevenLabs → Developers → API keys.`);
+    }
+    if (err.statusCode === 401) return json(401, `ElevenLabs API key was rejected: ${detail?.message ?? err.message}`);
+    if (err.statusCode === 429) return json(429, "ElevenLabs quota or rate limit hit, try again later");
+    return json(502, `ElevenLabs API error ${err.statusCode}: ${detail?.message ?? err.message}`);
   }
   return json(500, err instanceof Error ? err.message : "Unknown error");
 }

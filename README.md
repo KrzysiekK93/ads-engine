@@ -1,22 +1,42 @@
 # Mini Ads Engine
 
-Ads engine that **plans, generates, localizes, launches and learns** from audio ads, built on Claude and ElevenLabs.
+**Landing page in, localized audio ads out, and a loop that learns what performs in each market.**
+
+An ads engine that **plans, generates, localizes, launches and learns** from audio ads, built on ElevenLabs voices and music with Claude or Gemini writing the copy.
+
+<!-- TODO: replace with a 15-20s GIF of the flow (brand kit → PL/DE variants → bandit chart)
+![Mini Ads Engine demo](docs/demo.gif)
+-->
+
+<!-- TODO: uncomment once deployed / recorded
+**[▶ Live demo](https://YOUR-APP.vercel.app)** (demo mode, no keys needed) · **[🎧 2-min walkthrough with real ElevenLabs voices](https://www.loom.com/share/YOUR-ID)**
+-->
+
+## Why I built this
+
+I built this as a working answer to ElevenLabs' **Full-Stack Engineer – Ads Engine** role. The posting describes an engine that *"plans, generates, localizes, launches and learns from ads"*, so I built a small version of that loop end to end, without a spec, to show how I'd approach the product:
+
+- **Localization is the wedge.** Copy translated from English sounds translated, and it rarely fits the same slot. Here every market gets its own copywriter prompt with local notes and its own speaking rate, so a Polish or German 15-second spot is written for the market and actually fits 15 seconds.
+- **Evals before spend.** Cheap rule checks and an LLM judge score every script before any audio is generated or any budget is spent.
+- **The loop matters more than any single step.** Generation is now cheap. The value is in learning what works per market and feeding it back into the next brief.
+
+## What it does
 
 Give it a landing page or a brand book, and in a few minutes you get:
 
-1. **Brand kit.** Claude reads the source and pulls out audience, value props, tone, _do say / don't say_, a voice brief and a music brief.
+1. **Brand kit.** The model reads the source and pulls out audience, value props, tone, _do say / don't say_, a voice brief and a music brief.
 2. **Native copy per market.** Voice-over scripts for 🇺🇸 🇵🇱 🇩🇪 🇪🇸 🇫🇷 in 15s or 30s, each with a different creative angle. Every market gets its own copywriter prompt with local notes and its own speaking rate. Nothing is translated from English.
 3. **Evals before spend.** Every script goes through cheap deterministic checks (fits the slot, hook ≤ 3s, CTA present, brand named, no banned phrases) and an LLM judge (brand fit, hook strength, localization). They combine into one score.
-4. **Voice and sound.** Claude casts a voice from your ElevenLabs library against the voice brief. Scripts are voiced with `eleven_multilingual_v2`, and an optional ElevenLabs Music bed is mixed under them in the browser.
+4. **Voice and sound.** The model casts a voice from your ElevenLabs library against the voice brief. Scripts are voiced with `eleven_multilingual_v2`, and an optional ElevenLabs Music bed is mixed under them in the browser.
 5. **Launch & learn (simulated).** A 7-day Thompson-sampling run per market shifts impressions to what performs. The eval score is used as a _prior_ on the hidden CTR, deliberately with noise: evals predict quality, not performance.
-6. **Weekly brief.** Claude turns the results into a two-minute read: winners per market, cross-market learnings, and next week's experiments with hypotheses.
+6. **Weekly brief.** The model turns the results into a two-minute read: winners per market, cross-market learnings, and next week's experiments with hypotheses.
 
 ## Run it
 
 ```bash
 nvm use            # Node 22
 pnpm install       # .npmrc sets resolution-mode=highest
-cp .env.example .env.local   # add keys, or leave empty for demo mode
+cp .env.example .env   # add keys, or leave empty for demo mode
 pnpm dev
 ```
 
@@ -56,6 +76,12 @@ Design choices:
 - **Rules first, then the judge.** Length and banned phrases are cheap to check exactly, and LLM judges are bad at them. The judge handles what rules can't: tone and whether the copy sounds native.
 - **Per-language speaking rates.** German and Polish fit fewer words in 15 seconds than English. A shared word limit is the most common reason localized audio ads overrun the slot.
 - **Evals are a prior, not the truth.** The simulator keeps a gap between the eval score and the real CTR on purpose, so the brief can point out when offline evals disagreed with the market. That feedback is what should improve the evals over time.
+
+## Honest limits
+
+- **Performance data is simulated.** No ad platform is connected yet, so the "learn" step runs on a seeded simulator. The bandit and the brief are real; the clicks are not.
+- **The judge is uncalibrated.** Its scores reflect a rubric, not measured results. Calibrating it against live data is step 2 below.
+- **No persistence.** A campaign lives in the browser tab. There is no brand memory between runs yet.
 
 ## What I'd build next, and why
 

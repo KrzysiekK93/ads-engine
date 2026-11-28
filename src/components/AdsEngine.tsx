@@ -140,8 +140,14 @@ export function AdsEngine() {
     if (playingId === v.id) return stopAudio();
     stopAudio();
 
+    // ElevenLabs is configured but no voice could be loaded: say so instead of
+    // quietly playing the browser voice, which sounds like a broken integration.
+    if (status?.elevenlabs && !voiceId) {
+      setError("No ElevenLabs voice loaded. Check the voice error above, or rebuild the brand kit to retry.");
+      return;
+    }
     // No ElevenLabs key: fall back to the browser's voice so the demo still talks.
-    if (!status?.elevenlabs || !voiceId) {
+    if (!status?.elevenlabs) {
       const u = new SpeechSynthesisUtterance(v.script);
       u.lang = v.market;
       u.onend = () => setPlayingId(null);
