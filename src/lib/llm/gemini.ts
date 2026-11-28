@@ -1,7 +1,7 @@
 import "server-only";
 import { FinishReason, GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { z } from "zod";
-import { ModelRefusalError, type GenerateObjectOptions } from "./types";
+import { ModelRefusalError, recordUsage, type GenerateObjectOptions } from "./types";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
 
@@ -41,6 +41,9 @@ export async function generateObjectGemini<S extends z.ZodType>(opts: GenerateOb
       thinkingConfig: { thinkingLevel: THINKING[opts.effort ?? "medium"] },
     },
   });
+
+  const meta = response.usageMetadata;
+  recordUsage(meta?.promptTokenCount, (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0));
 
   if (response.promptFeedback?.blockReason) {
     throw new ModelRefusalError(`Gemini blocked the prompt (${response.promptFeedback.blockReason})`);

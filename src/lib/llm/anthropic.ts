@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
-import { ModelRefusalError, type GenerateObjectOptions } from "./types";
+import { ModelRefusalError, recordUsage, type GenerateObjectOptions } from "./types";
 
 export const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL ?? "claude-opus-5-5";
 
@@ -30,6 +30,8 @@ export async function generateObjectAnthropic<S extends z.ZodType>(opts: Generat
       format: betaZodOutputFormat(opts.schema),
     },
   });
+
+  recordUsage(response.usage.input_tokens, response.usage.output_tokens);
 
   if (response.stop_reason === "refusal") {
     throw new ModelRefusalError(
