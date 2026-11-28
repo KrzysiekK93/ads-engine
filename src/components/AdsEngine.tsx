@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { simulate, type SimulationResult } from "@/lib/bandit";
 import { calibrateSpeakingRate, withMeasuredAudio } from "@/lib/checks";
-import { getAccessCode, getJson, postForBlob, postJson, setAccessCode } from "@/lib/client-api";
+import { getJson, postForBlob, postJson, setAccessCode } from "@/lib/client-api";
 import { DEFAULT_MARKETS, MARKETS } from "@/lib/markets";
 import { fromObserved, parseResultsCsv, resultsTemplate, trackingUrl } from "@/lib/results";
 import type { BrandKit, CompetitorReport, WeeklyBrief } from "@/lib/schemas";
@@ -85,8 +85,9 @@ export function AdsEngine() {
       .catch(() => setStatus(null));
   }, []);
 
+  // A stored, valid code unlocks on load (sent as a header), so the input only
+  // shows when there is no code or it is wrong; it can start empty.
   useEffect(() => {
-    setCodeInput(getAccessCode());
     refreshStatus();
   }, [refreshStatus]);
 
