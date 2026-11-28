@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { llmEnabled } from "@/lib/config";
 import { demoVariants } from "@/lib/demo";
 import { MARKETS } from "@/lib/markets";
 import { generateVariants } from "@/lib/pipeline";
@@ -16,8 +15,8 @@ const Body = z.object({
   count: z.number().int().min(1).max(5),
 });
 
-export const POST = handler(Body, async ({ brand, markets, duration, count }) => {
-  if (!llmEnabled()) {
+export const POST = handler(Body, async ({ brand, markets, duration, count }, access) => {
+  if (!access.llm) {
     return { variants: markets.flatMap((m) => demoVariants(m, duration, count)) };
   }
   // One copywriter call per market, in parallel.

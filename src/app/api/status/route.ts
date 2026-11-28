@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
-import { elevenLabsEnabled, llmEnabled } from "@/lib/config";
+import { resolveAccess } from "@/lib/guard";
 import { modelLabel } from "@/lib/llm";
 
-export async function GET() {
-  return NextResponse.json({ llm: llmEnabled(), model: modelLabel(), elevenlabs: elevenLabsEnabled() });
+export async function GET(req: Request) {
+  const access = resolveAccess(req);
+  return NextResponse.json({
+    llm: access.llm,
+    model: access.llm ? modelLabel() : "demo fixtures",
+    elevenlabs: access.elevenlabs,
+    locked: access.locked,
+  });
 }

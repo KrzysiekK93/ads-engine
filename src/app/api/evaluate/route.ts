@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { combineScore, runChecks } from "@/lib/checks";
-import { llmEnabled } from "@/lib/config";
 import { demoJudge } from "@/lib/demo";
 import { judgeMarket } from "@/lib/pipeline";
 import { handler } from "@/lib/route";
@@ -17,10 +16,10 @@ const VariantBody = AdVariantSchema.extend({
 
 const Body = z.object({ brand: BrandKitSchema, variants: z.array(VariantBody).min(1).max(25) });
 
-export const POST = handler(Body, async ({ brand, variants }) => {
+export const POST = handler(Body, async ({ brand, variants }, access) => {
   const judges = new Map<string, JudgeScore>();
 
-  if (llmEnabled()) {
+  if (access.llm) {
     const markets = [...new Set(variants.map((v) => v.market))];
     await Promise.all(
       markets.map(async (market) => {

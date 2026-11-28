@@ -4,17 +4,25 @@ import { ElevenLabsError } from "@elevenlabs/elevenlabs-js";
 import { ApiError as GeminiApiError } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { RateLimitedError, resolveAccess, rateLimit, type Access } from "./guard";
 import { ModelRefusalError } from "./llm";
+import { UnsafeUrlError } from "./web";
 
-/** Wrap a route handler: validate the body, map known errors to clean JSON. */
+/**
+ * Wrap a route handler: resolve what this request may use (live models only
+ * with the access code, when one is set), rate-limit live requests, validate
+ * the body, and map known errors to clean JSON.
+ */
 export function handler<S extends z.ZodType>(
   schema: S,
-  fn: (body: z.infer<S>) => Promise<unknown>,
+  fn: (body: z.infer<S>, access: Access) => Promise<unknown>,
 ) {
   return async (req: Request) => {
     try {
+      const access = resolveAccess(req);
+      if (access.llm || access.elevenlabs) rateLimit(req);
       const body = schema.parse(await req.json());
-      const result = await fn(body);
+      const result = await fn(body, access);
       return result instanceof Response ? result : NextResponse.json(result);
     } catch (err) {
       return errorResponse(err);
@@ -26,6 +34,8 @@ export function errorResponse(err: unknown) {
   console.error(err);
   if (err instanceof z.ZodError) return json(400, "Invalid request", err.issues);
   if (err instanceof ModelRefusalError) return json(422, err.message);
+  if (err instanceof RateLimitedError) return json(429, err.message);
+  if (err instanceof UnsafeUrlError) return json(400, err.message);
   if (err instanceof Anthropic.AuthenticationError) return json(401, "Anthropic API key is invalid");
   if (err instanceof Anthropic.RateLimitError) return json(429, "Anthropic rate limit hit, try again shortly");
   if (err instanceof Anthropic.APIError) return json(502, `Anthropic API error ${err.status}: ${err.message}`);
