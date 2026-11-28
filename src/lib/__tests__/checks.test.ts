@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { combineScore, runChecks, wordCount } from "../checks";
+import { audioDurationCheck, calibrateSpeakingRate, combineScore, runChecks, wordCount } from "../checks";
 
 const brand = { brandName: "Brewly", dontSay: ["guaranteed", "cheap", "never claim it is the best coffee in the world"] };
 
@@ -61,4 +61,24 @@ describe("combineScore", () => {
 
 describe("wordCount", () => {
   it("counts words", () => expect(wordCount("  one two\nthree ")).toBe(3));
+});
+
+describe("measured audio", () => {
+  const v = {
+    script: Array(30).fill("słowo").join(" "), // 30 words at 2.1 w/s ≈ 14.3s
+    market: "pl-PL" as const,
+    duration: 15 as const,
+  };
+
+  it("fails a clip that overruns the slot even when the estimate fit", () => {
+    const check = audioDurationCheck(v, 17.5);
+    expect(check.pass).toBe(false);
+    expect(check.detail).toMatch(/\+23%/);
+  });
+
+  it("suggests a slower words-per-second rate when the voice reads slower than assumed", () => {
+    const [cal] = calibrateSpeakingRate([{ ...v, measuredSeconds: 15.7 }]);
+    expect(cal.ratio).toBeCloseTo(1.1, 2);
+    expect(cal.suggestedWps).toBeCloseTo(1.91, 2);
+  });
 });

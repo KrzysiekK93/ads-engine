@@ -16,6 +16,13 @@ const normalize = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Seconds of voice-over the script should take, from the per-language speaking rate. */
+export function estimateSeconds(variant: Pick<AdVariant, "script" | "market">): number {
+  return wordCount(variant.script) / WORDS_PER_SECOND[variant.market];
+}
+
+const fitsSlot = (seconds: number, slot: number) => seconds >= slot * 0.7 && seconds <= slot * 1.1;
+
 /**
  * Cheap, deterministic checks that run on every variant before anything is
  * spent on audio. They catch the failures an LLM judge is bad at noticing
@@ -26,8 +33,8 @@ export function runChecks(
   brand: Pick<BrandKit, "brandName" | "dontSay">,
 ): CheckResult[] {
   const words = wordCount(variant.script);
-  const estSeconds = words / WORDS_PER_SECOND[variant.market];
-  const fits = estSeconds >= variant.duration * 0.7 && estSeconds <= variant.duration * 1.1;
+  const estSeconds = estimateSeconds(variant);
+  const fits = fitsSlot(estSeconds, variant.duration);
 
   const hookWords = wordCount(variant.hook);
   const script = normalize(variant.script);
@@ -81,4 +88,74 @@ export function combineScore(checks: CheckResult[], judge: JudgeScore | null): n
   const clamp = (n: number) => Math.min(5, Math.max(1, n));
   const j = (clamp(judge.brandFit) + clamp(judge.hookStrength) + clamp(judge.localization) - 3) / 12;
   return Math.round((0.4 * rule + 0.6 * j) * 100) / 100;
+}
+
+/**
+ * The check that replaces the estimate once real audio exists: the measured
+ * length of the generated voice-over against the slot.
+ */
+export function audioDurationCheck(
+  variant: Pick<AdVariant, "script" | "market" | "duration">,
+  measuredSeconds: number,
+): CheckResult {
+  const est = estimateSeconds(variant);
+  const error = est > 0 ? measuredSeconds / est - 1 : 0;
+  return {
+    id: "audio",
+    label: `Audio ${measuredSeconds.toFixed(1)}s`,
+    pass: fitsSlot(measuredSeconds, variant.duration),
+    detail: `Measured ${measuredSeconds.toFixed(1)}s vs. ${est.toFixed(1)}s estimated (${error >= 0 ? "+" : ""}${Math.round(error * 100)}%)`,
+  };
+}
+
+/** Add or replace the measured-audio check and recompute the score. */
+export function withMeasuredAudio<V extends Pick<AdVariant, "script" | "market" | "duration" | "evaluation">>(
+  variant: V,
+  measuredSeconds: number,
+): V {
+  if (!variant.evaluation) return variant;
+  const checks = [
+    ...variant.evaluation.checks.filter((c) => c.id !== "audio"),
+    audioDurationCheck(variant, measuredSeconds),
+  ];
+  return {
+    ...variant,
+    evaluation: { ...variant.evaluation, checks, score: combineScore(checks, variant.evaluation.judge) },
+  };
+}
+
+export interface RateCalibration {
+  market: AdVariant["market"];
+  samples: number;
+  /** Measured / estimated duration, averaged. Above 1 means the voice is slower than assumed. */
+  ratio: number;
+  assumedWps: number;
+  suggestedWps: number;
+}
+
+/**
+ * Compare measured audio with the word-rate estimate per market. This is the
+ * feedback that should tune WORDS_PER_SECOND, and with it the copywriter's
+ * word budget, for a given voice.
+ */
+export function calibrateSpeakingRate(
+  samples: { script: string; market: AdVariant["market"]; measuredSeconds: number }[],
+): RateCalibration[] {
+  const byMarket = new Map<AdVariant["market"], number[]>();
+  for (const s of samples) {
+    const est = estimateSeconds(s);
+    if (est <= 0 || s.measuredSeconds <= 0) continue;
+    byMarket.set(s.market, [...(byMarket.get(s.market) ?? []), s.measuredSeconds / est]);
+  }
+  return [...byMarket].map(([market, ratios]) => {
+    const ratio = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    const assumedWps = WORDS_PER_SECOND[market];
+    return {
+      market,
+      samples: ratios.length,
+      ratio,
+      assumedWps,
+      suggestedWps: Math.round((assumedWps / ratio) * 100) / 100,
+    };
+  });
 }

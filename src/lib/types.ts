@@ -32,5 +32,16 @@ export interface AdVariant extends AdVariantDraft {
   market: MarketCode;
   duration: Duration;
   evaluation?: Evaluation;
-  audioUrl?: string;
+  /** Length of the generated voice-over, measured in the browser. */
+  measuredSeconds?: number;
+}
+
+/** One step of the competitor research agent, as shown in the UI trace. */
+export interface AgentStep {
+  action: "fetch_page" | "finish";
+  url?: string;
+  reasoning: string;
+  /** What the tool returned, as shown to the agent (trimmed) or the error. */
+  observation: string;
+  ok: boolean;
 }
