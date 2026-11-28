@@ -1,5 +1,7 @@
 # Mini Ads Engine
 
+[![CI](https://github.com/KrzysiekK93/ads-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/KrzysiekK93/ads-engine/actions/workflows/ci.yml)
+
 **Landing page in, localized audio ads out, and a loop that learns what performs in each market.**
 
 An ads engine that **plans, generates, localizes, launches and learns** from audio ads, built on ElevenLabs voices and music with Claude or Gemini writing the copy.
@@ -28,8 +30,10 @@ Give it a landing page or a brand book, and in a few minutes you get:
 2. **Native copy per market.** Voice-over scripts for 🇺🇸 🇵🇱 🇩🇪 🇪🇸 🇫🇷 in 15s or 30s, each with a different creative angle. Every market gets its own copywriter prompt with local notes and its own speaking rate. Nothing is translated from English.
 3. **Evals before spend.** Every script goes through cheap deterministic checks (fits the slot, hook ≤ 3s, CTA present, brand named, no banned phrases) and an LLM judge (brand fit, hook strength, localization). They combine into one score.
 4. **Voice and sound.** The model casts a voice from your ElevenLabs library against the voice brief. Scripts are voiced with `eleven_multilingual_v2`, and an optional ElevenLabs Music bed is mixed under them in the browser.
-5. **Launch & learn (simulated).** A 7-day Thompson-sampling run per market shifts impressions to what performs. The eval score is used as a _prior_ on the hidden CTR, deliberately with noise: evals predict quality, not performance.
-6. **Weekly brief.** The model turns the results into a two-minute read: winners per market, cross-market learnings, and next week's experiments with hypotheses.
+5. **Measured, not estimated.** Once a voice-over exists, its real length replaces the word-count estimate in the evals, and the app shows how far off the per-language speaking rate was for that voice, with a corrected words-per-second figure.
+6. **Launch & learn.** Every variant gets a UTM-tagged tracking link (`utm_content` = variant id). Either simulate a week with Thompson sampling (the eval score is a deliberately noisy _prior_ on CTR: evals predict quality, not performance), or download the results template, fill it from Meta, Spotify Ads or your analytics, and import it. The same bandit stats and brief then run on real data.
+7. **Competitor research agent (optional).** Give it up to three competitor sites. The agent decides which pages to read (homepage, pricing, product), within a step budget and only on those sites, then reports their angles, claims and the whitespace for your brand.
+8. **Weekly brief.** The model turns the results into a two-minute read: winners per market, cross-market learnings, and next week's experiments with hypotheses, one of them grounded in the competitor whitespace.
 
 ## Run it
 
@@ -50,9 +54,31 @@ pnpm dev
 With both LLM keys set, `LLM_PROVIDER=anthropic|gemini` picks one. A full run is about 9 LLM requests.
 
 ```bash
-pnpm test         # bandit + eval checks
+pnpm test         # bandit, eval checks, CSV import, SSRF guard
 pnpm typecheck
+pnpm eval         # offline model eval, see below
 ```
+
+CI runs lint, typecheck, tests and a demo-mode build on every push.
+
+## Deploy (public demo)
+
+The app is safe to put on a public URL with your keys on the server:
+
+- **Demo by default.** Set `ACCESS_CODE` and visitors get the full click-through on fixtures. Only requests carrying the code (entered in the UI, kept in that browser) reach Claude, Gemini or ElevenLabs.
+- **Rate limit** on live requests per IP (`RATE_LIMIT_PER_HOUR`, default 60). It is in-memory, so it is a speed bump; the real budget is a spend cap on each provider account.
+- **SSRF guard.** User-supplied URLs (brand page, competitor sites) must resolve to public addresses on standard ports, checked again on every redirect hop.
+
+On Vercel: import the repo, add the keys plus `ACCESS_CODE` as environment variables, deploy. Long steps need a plan that allows function durations above 60s (`maxDuration` is set per route).
+
+## Evals
+
+`pnpm eval` runs five fixed, fictional brand kits through copywriting and judging in each market and writes a comparable table to `evals/results/`. Fixed kits mean the run measures the copywriter and the judge, not page scraping. `--judge=anthropic|gemini` scores one model's copy with the other, because a model judging its own output is biased toward it.
+
+Sizing: a full run is about 30 LLM requests (2 per brand × market). The Gemini free tier allows 20 per day, so on a free key run a slice, e.g. `pnpm eval --cases=3 --markets=pl-PL,de-DE`.
+
+<!-- TODO: paste the table from evals/results/*.md here once a run completes -->
+
 
 ## How it's built
 
@@ -61,17 +87,21 @@ src/lib/
   pipeline.ts   brand extraction, copywriting, judge, voice casting, brief (prompts live here)
   llm/          generateObject(): prompt in, Zod-typed object out, for Claude or Gemini
                 (Claude path: structured outputs + server-side refusal fallbacks)
-  checks.ts     deterministic evals (pure, tested)
+  agent/        competitor research agent: model picks the next page, code owns loop + limits
+  checks.ts     deterministic evals + measured-audio calibration (pure, tested)
   bandit.ts     Thompson sampling + market simulator (pure, seeded, tested)
+  results.ts    UTM links, results CSV template/import (pure, tested)
+  guard.ts      access code + rate limit;  web.ts / net.ts  SSRF-safe fetching
   elevenlabs.ts TTS, voice library, music
   demo.ts       fixtures for keyless mode
 src/app/api/*   thin route handlers, one per pipeline step
 src/components  single-page UI
+evals/          fixed brand kits + eval runner
 ```
 
 Design choices:
 
-- **Workflow, not an agent.** Each step has a known input and output, so the code orchestrates and every LLM call returns a typed object (structured outputs + Zod). That makes it debuggable, cacheable and evaluable. Agentic tool use earns its place later, in open-ended jobs like competitor research.
+- **Workflow where the path is known, an agent where it isn't.** The core pipeline has fixed steps, so the code orchestrates and every LLM call returns a typed object (structured outputs + Zod): debuggable, cacheable, evaluable. Competitor research is open-ended (which pages matter depends on what you find), so there the model chooses each step. Its tool calls are typed JSON decisions through the same `generateObject` door, so it runs on either provider, while the code enforces the step budget, the allowed sites and the SSRF guard.
 - **Provider-agnostic by design.** All model calls go through one `generateObject` function, so switching models is config, not a refactor, and the same eval suite can compare them.
 - **Rules first, then the judge.** Length and banned phrases are cheap to check exactly, and LLM judges are bad at them. The judge handles what rules can't: tone and whether the copy sounds native.
 - **Per-language speaking rates.** German and Polish fit fewer words in 15 seconds than English. A shared word limit is the most common reason localized audio ads overrun the slot.
@@ -79,7 +109,7 @@ Design choices:
 
 ## Honest limits
 
-- **Performance data is simulated.** No ad platform is connected yet, so the "learn" step runs on a seeded simulator. The bandit and the brief are real; the clicks are not.
+- **No live platform connection.** Real results come in as a CSV export; nothing is pulled from an ad API automatically, and the simulator is still the default.
 - **The judge is uncalibrated.** Its scores reflect a rubric, not measured results. Calibrating it against live data is step 2 below.
 - **No persistence.** A campaign lives in the browser tab. There is no brand memory between runs yet.
 
@@ -87,10 +117,10 @@ Design choices:
 
 In order of impact:
 
-1. **A real feedback loop from one platform.** Pull actual delivery and conversion data (Meta or Spotify Ads first, since audio is the wedge) instead of the simulator. Everything downstream already takes `{impressions, clicks}` per variant.
+1. **A live connection to one platform.** Replace the CSV step with the Meta or Spotify Ads reporting API (audio is the wedge), and add conversions, not just clicks. The import path already maps `{variant_id, impressions, clicks}` onto the bandit and the brief.
 2. **Eval calibration.** Log eval scores next to live results and fit the judge rubric to what actually performs per market. Today the judge says what a creative director _thinks_ works.
 3. **Brand memory.** Store the brand kit and each week's learnings, and feed them into the next week's copywriter prompt. That's the "learns as it goes" part. It would also let a marketer edit the kit and lock rules.
-4. **Competitive intelligence in the brief.** A research agent watching competitors' ad libraries and summarizing new angles as inputs to next week's experiments.
+4. **Competitor research on ad libraries.** Point the agent at the Meta Ad Library and run it weekly, so new competitor angles show up in the brief without anyone asking.
 5. **Video.** The same scripts as captioned vertical video: voice-over + music + stock or generated visuals.
 6. **Pronunciation dictionaries** for brand and product names across languages. Mispronounced brand names are the first thing a customer notices.
 
