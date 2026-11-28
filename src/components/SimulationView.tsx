@@ -20,7 +20,7 @@ export function SimulationView({ sim, variants }: { sim: SimulationResult; varia
                 {MARKETS[market].flag} {MARKETS[market].label}
               </h3>
               <span className="text-sm text-zinc-500">
-                Budget allocation vs. even split:{" "}
+                {sim.source === "imported" ? "Observed vs. an even split (est.)" : "Budget allocation vs. even split"}:{" "}
                 <b className={lift >= 0 ? "text-emerald-600" : "text-rose-600"}>
                   {lift >= 0 ? "+" : ""}
                   {(lift * 100).toFixed(1)}% clicks
@@ -28,7 +28,7 @@ export function SimulationView({ sim, variants }: { sim: SimulationResult; varia
               </span>
             </div>
 
-            <ShareChart arms={arms} days={sim.days} />
+            {sim.source === "simulated" && <ShareChart arms={arms} days={sim.days} />}
 
             <div className="overflow-x-auto">
               <table className="mt-3 w-full text-left text-sm">

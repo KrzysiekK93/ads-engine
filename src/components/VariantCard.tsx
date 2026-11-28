@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import type { AdVariant } from "@/lib/types";
 import { Chip, Spinner } from "./ui";
 
@@ -6,6 +9,7 @@ export function VariantCard(props: {
   playing: boolean;
   loadingAudio: boolean;
   onPlay: () => void;
+  trackingUrl: string;
 }) {
   const { variant: v } = props;
   const ev = v.evaluation;
@@ -48,13 +52,16 @@ export function VariantCard(props: {
         </div>
       )}
 
-      <button
-        onClick={props.onPlay}
-        className="mt-auto inline-flex w-fit items-center gap-2 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-      >
-        {props.loadingAudio ? <Spinner /> : props.playing ? "■" : "▶"}
-        {props.playing ? "Stop" : "Play voice-over"}
-      </button>
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        <button
+          onClick={props.onPlay}
+          className="inline-flex w-fit items-center gap-2 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        >
+          {props.loadingAudio ? <Spinner /> : props.playing ? "■" : "▶"}
+          {props.playing ? "Stop" : "Play voice-over"}
+        </button>
+        <CopyLink url={props.trackingUrl} />
+      </div>
     </article>
   );
 }
@@ -71,5 +78,27 @@ function ScoreBadge({ score }: { score: number }) {
     <div className={`shrink-0 rounded-lg px-2.5 py-1 text-sm font-semibold text-white ${color}`} title="Eval score">
       {pct}
     </div>
+  );
+}
+
+/** The variant's UTM-tagged landing link: utm_content carries the variant id back from analytics. */
+function CopyLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      title={url}
+      onClick={() =>
+        navigator.clipboard
+          ?.writeText(url)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => window.prompt("Tracking link", url))
+      }
+      className="rounded-lg px-2 py-1.5 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+    >
+      {copied ? "✓ Copied" : "🔗 Tracking link"}
+    </button>
   );
 }

@@ -24,6 +24,8 @@ export interface ArmStats {
 }
 
 export interface SimulationResult {
+  /** "imported" = real delivery data from a CSV; no daily split, no hidden CTR. */
+  source: "simulated" | "imported";
   days: number;
   arms: ArmStats[];
   /** Clicks we got vs. clicks an even split would have got. */
@@ -90,6 +92,30 @@ export function trueCtrFor(score: number, rng: Rng, baseCtr = 0.012) {
   return baseCtr * quality * noise;
 }
 
+/** Probability each arm has the highest CTR, by Monte Carlo over Beta posteriors. */
+export function probBest(
+  arms: { id: string; impressions: number; clicks: number }[],
+  rng: Rng,
+  draws = 2000,
+): Map<string, number> {
+  const wins = new Map(arms.map((s) => [s.id, 0]));
+  if (arms.length === 0) return wins;
+  for (let i = 0; i < draws; i++) {
+    let best = arms[0];
+    let bestDraw = -1;
+    for (const s of arms) {
+      const d = sampleBeta(1 + s.clicks, 1 + Math.max(0, s.impressions - s.clicks), rng);
+      if (d > bestDraw) {
+        bestDraw = d;
+        best = s;
+      }
+    }
+    wins.set(best.id, (wins.get(best.id) ?? 0) + 1);
+  }
+  for (const [id, n] of wins) wins.set(id, n / draws);
+  return wins;
+}
+
 export function simulate(
   arms: Arm[],
   opts: { days?: number; dailyImpressions?: number; batch?: number; seed?: number } = {},
@@ -134,22 +160,8 @@ export function simulate(
       for (const s of marketArms) s.shareByDay.push((todays.get(s.id) ?? 0) / dailyImpressions);
     }
 
-    // Probability each arm is best, by Monte Carlo over the posteriors.
-    const draws = 2000;
-    const wins = new Map(marketArms.map((s) => [s.id, 0]));
-    for (let i = 0; i < draws; i++) {
-      let best = marketArms[0];
-      let bestDraw = -1;
-      for (const s of marketArms) {
-        const d = sampleBeta(1 + s.clicks, 1 + s.impressions - s.clicks, rng);
-        if (d > bestDraw) {
-          bestDraw = d;
-          best = s;
-        }
-      }
-      wins.set(best.id, (wins.get(best.id) ?? 0) + 1);
-    }
-    for (const s of marketArms) s.probBest = (wins.get(s.id) ?? 0) / draws;
+    const pBest = probBest(marketArms, rng);
+    for (const s of marketArms) s.probBest = pBest.get(s.id) ?? 0;
 
     const total = days * dailyImpressions;
     const evenClicks = marketArms.reduce((sum, s) => sum + (total / marketArms.length) * s.trueCtr, 0);
@@ -157,5 +169,5 @@ export function simulate(
     liftVsEvenSplit[market] = evenClicks > 0 ? gotClicks / evenClicks - 1 : 0;
   }
 
-  return { days, arms: stats, liftVsEvenSplit };
+  return { source: "simulated", days, arms: stats, liftVsEvenSplit };
 }
