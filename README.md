@@ -38,7 +38,7 @@ Give it a landing page or a brand book, and in a few minutes you get:
 ## Run it
 
 ```bash
-nvm use            # Node 22
+nvm use            # Node 26
 pnpm install       # .npmrc sets resolution-mode=highest
 cp .env.example .env   # add keys, or leave empty for demo mode
 pnpm dev
